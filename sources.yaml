@@ -1,0 +1,51 @@
+# Knowledge-base sources.
+# type: pdf    -> scripted download to local_path (if not already present), then extract
+#       scribd -> manual placement only (Scribd blocks scripted downloads)
+#       manual -> manual placement only (download link is JS-driven)
+#       html   -> fetch url, extract main text with trafilatura, one pseudo-page per H2
+# product_version: tallyprime | erp9 | mixed  (set after Phase 1 inspection: all six describe
+# TallyPrime; ERP 9 appears only in history/migration notes)
+sources:
+  - id: scribd_study_guide
+    url: https://www.scribd.com/document/696054070/TALLY-PRIME-STUDY-GUIDE
+    type: scribd
+    local_path: data/raw/scribd_study_guide.pdf
+    title: TallyPrime Study Guide
+    product_version: tallyprime
+
+  - id: tp6_advanced_sample
+    url: https://tallyprimebook.com/wp-content/uploads/2025/04/SAMPLE-COPY-TallyPrime-6-Advanced-Usage-e-Book-PDF.pdf
+    type: pdf
+    local_path: data/raw/tp6_advanced_sample.pdf
+    title: TallyPrime 6 Advanced Usage (Sample)
+    product_version: tallyprime
+
+  - id: mcw_tally_manual
+    url: https://mcw-madurai.ac.in/wp-content/uploads/2024/06/tally-manual.pdf
+    type: pdf
+    local_path: data/raw/mcw_tally_manual.pdf
+    title: MCW Tally Manual
+    product_version: tallyprime  # scanned; verified visually (Alt+G Go To, TallyPrime screens)
+
+  # The notes page only links to a PDF via JavaScript, so the PDF is placed manually.
+  # Download it from the page ("Download PDF Notes") to local_path.
+  - id: stp_notes
+    url: https://www.stpcomputereducation.com/notes/tally-prime
+    type: manual
+    local_path: data/raw/stp_notes.pdf
+    title: STP Computer Education Tally Prime Notes
+    product_version: tallyprime
+
+  - id: uiit_course
+    url: https://uiit.net/study/Tally%20Prime%20Course%20UIIT.pdf
+    type: pdf
+    local_path: data/raw/uiit_course.pdf
+    title: UIIT Tally Prime Course
+    product_version: tallyprime
+
+  - id: scribd_manual_accounting
+    url: https://www.scribd.com/document/986910449/Manual-Accounting-With-Tally-Prime
+    type: scribd
+    local_path: data/raw/scribd_manual_accounting.pdf
+    title: Manual Accounting with Tally Prime
+    product_version: tallyprime
