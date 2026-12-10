@@ -42,6 +42,13 @@ def test_llm_refusal_returns_no_citations():
     assert out == {"answer": REFUSAL_MESSAGE, "citations": [], "refused": True}
 
 
+def test_partial_not_found_keeps_the_answered_part():
+    raw = ("CGST is the central tax on intrastate supplies [1]. To enter it, open Purchase (F9) and select "
+           f"the CGST and SGST ledgers [2]. {REFUSAL_MESSAGE[:-1]} for the exact rate table.")
+    out = generate("q", _chunks(), complete=lambda p: raw)
+    assert not out["refused"] and [c["n"] for c in out["citations"]] == [1, 2]
+
+
 class FakeRetriever:
     def __init__(self, rerank):
         self.rerank = rerank

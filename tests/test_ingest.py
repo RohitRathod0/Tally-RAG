@@ -21,6 +21,11 @@ def test_clean_text_fixes_hyphenation_and_whitespace():
     assert ingest.clean_text("vou-\nchers   are\n\n\n\nhere‭") == "vouchers are\n\nhere"
 
 
+def test_ocr_shortcut_misreads_are_fixed():
+    assert ingest.fix_ocr_shortcuts("Alt#G (Go To), press AIt+F5, then CtrI+A. Alt key") == \
+        "Alt+G (Go To), press Alt+F5, then Ctrl+A. Alt key"
+
+
 def test_missing_scribd_file_is_skipped_not_raised(tmp_path, monkeypatch):
     monkeypatch.setattr(ingest, "ROOT", tmp_path)
     src = {"id": "x", "type": "scribd", "url": "", "local_path": "nope.pdf", "title": "X"}

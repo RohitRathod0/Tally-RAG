@@ -66,15 +66,17 @@ To use a local model through Ollama, set `LLM_BASE_URL=http://localhost:11434/v1
 
 | doc_id | Source | Pages with text | Characters | Chunks |
 |---|---|---|---|---|
-| scribd_study_guide | TallyPrime Study Guide (Scribd) | 279 | 285,214 | 325 |
-| tp6_advanced_sample | TallyPrime 6 Advanced Usage, sample | 41 | 85,008 | 84 |
-| mcw_tally_manual | MCW Tally Manual | 0 of 43 (scanned) | 0 | 0 |
+| scribd_study_guide | TallyPrime Study Guide (Scribd) | 282 | 286,611 | 328 |
+| tp6_advanced_sample | TallyPrime 6 Advanced Usage, sample | 41 | 85,006 | 84 |
+| mcw_tally_manual | MCW Tally Manual (scanned, OCR) | 43 | 63,660 | 50 |
 | stp_notes | STP Computer Education notes | 87 | 27,582 | 28 |
-| uiit_course | UIIT Tally Prime Course | 85 | 55,653 | 83 |
-| scribd_manual_accounting | Manual Accounting with Tally Prime (Scribd) | 56 | 58,723 | 102 |
-| **Total** | | **548** | **512,180** | **622** |
+| uiit_course | UIIT Tally Prime Course | 86 | 56,644 | 83 |
+| scribd_manual_accounting | Manual Accounting with Tally Prime (Scribd) | 56 | 58,719 | 102 |
+| **Total** | | **595** | **578,222** | **675** |
 
-Chunk length: minimum 40, median 156, maximum 558 tokens.
+47 pages were OCR'd with Tesseract: all 43 MCW pages plus 4 image-only pages in other documents.
+
+Chunk length: minimum 40, median 168, maximum 579 tokens.
 
 ## Design decisions
 
@@ -82,22 +84,25 @@ Chunk length: minimum 40, median 156, maximum 558 tokens.
 - **Cross-encoder rerank.** The fused top 30 are re-scored by `ms-marco-MiniLM-L-6-v2`, which reads the query and the passage together. This mainly improves ordering: MRR rises from 0.906 (dense alone) to 0.949. It also yields a calibrated relevance logit, which the refusal gate uses.
 - **Heading-aware chunks with a title and section prefix.** Sections are detected from ALL-CAPS lines, numbered headings such as `3.2.1` and short title lines. Chunks stay within a section and track `page_start` and `page_end` across page breaks, so citations point to real pages. The embedded text is prefixed with `"{title} > {section}"`, while the raw text is kept separately for display.
 - **Citations.** Context passages are numbered `[1]` to `[5]`. The model must end every factual sentence with a marker. Markers are parsed and mapped back to doc and page, and markers that point to passages that weren't supplied are removed.
-- **Refusal in two layers.** First, if the top rerank logit is below the threshold, the LLM is never called. This is cheap, deterministic and immune to hallucination. Second, the prompt tells the model to reply with a fixed refusal sentence when the passages don't contain the answer. The threshold, **0.25**, was tuned in `eval/run_eval.py`: answerable questions score at least +2.99 and off-topic queries at most -2.50, so it sits in the middle of a wide gap. You can override it with `REFUSAL_THRESHOLD` in `.env`.
+- **Refusal in two layers.** First, if the top rerank logit is below the threshold, the LLM is never called. This is cheap, deterministic and immune to hallucination. Second, the prompt tells the model to reply with a fixed refusal sentence when the passages don't contain the answer. The threshold, **-1.9**, was tuned on the 69-question golden set. The gate only screens out clearly off-topic queries: questions that sound like TallyPrime but aren't covered (e.g. "install on macOS") score high, so the LLM's refusal is the real safeguard for those (see [`eval/production_readiness.md`](eval/production_readiness.md)). You can override the threshold with `REFUSAL_THRESHOLD` in `.env`.
+- **Reasoning-model budget.** gpt-oss spends part of `max_tokens` on hidden reasoning, and the PRD's 600 truncated long procedures. The defaults are now `LLM_MAX_TOKENS=1500` and `LLM_REASONING_EFFORT=low`, and truncations are logged.
 - **Version tagging.** Every source carries a `product_version` tag in `sources.yaml`. Retrieval adds +0.1 to the rerank score for `tallyprime` chunks, and the prompt tells the model to prefer TallyPrime and to flag disagreements. After inspection, all six sources turned out to be TallyPrime material: ERP 9 appears only in history and migration notes. So the boost is currently uniform and is kept for when ERP 9 sources are added.
 
 ## Evaluation
 
 The eval set is in `eval/questions.jsonl`: 25 questions written from the corpus, each with the expected doc and page and a reference answer. It contains 10 how-to, 5 shortcut, 5 GST/tax/report, 3 multi-hop and 2 out-of-KB questions. Full results are in [`eval/results.md`](eval/results.md).
 
-| Retriever | Hit@5 | MRR@5 |
+**Golden set** (`eval/golden.jsonl`): 69 questions across all 6 documents. 62 must be answered and 7 must be refused, 5 of which are TallyPrime-adjacent. The full analysis of whether failures come from retrieval or the LLM is in [`eval/production_readiness.md`](eval/production_readiness.md).
+
+| Retriever (62 answerable) | Hit@5 | MRR@5 |
 |---|---|---|
-| Dense only (bge-small) | 1.000 | 0.906 |
-| BM25 only | 0.870 | 0.761 |
-| Hybrid (RRF) + rerank | **1.000** | **0.949** |
+| Dense only (bge-small) | 0.887 | 0.762 |
+| BM25 only | 0.823 | 0.658 |
+| Hybrid (RRF) + rerank | **0.919** | **0.770** |
 
-Hybrid plus rerank clearly beats BM25. It ties dense on Hit@5, since both reach the ceiling of this 23-question set, and wins on ranking quality (MRR). A larger or harder question set would be needed to separate them on Hit@5.
+Hybrid plus rerank beats both single retrievers. Three of its five misses still retrieved another document covering the same topic.
 
-Generation (LLM `openai/gpt-oss-120b` on Groq, also used as the judge):
+**First 25-question set** (`eval/questions.jsonl`, before OCR): hybrid and dense both reached Hit@5 1.000; MRR was 0.949 vs 0.906. Generation on that set (LLM `openai/gpt-oss-120b` on Groq, also used as the judge):
 
 | Metric | Value |
 |---|---|
@@ -106,18 +111,19 @@ Generation (LLM `openai/gpt-oss-120b` on Groq, also used as the judge):
 | Answers carrying at least one citation | 0.957 (22/23) |
 | Faithfulness, LLM-as-judge (1–5) | 4.70 |
 
-One answer failed: q21, a multi-hop question about CGST in purchase vouchers. It had no citations and a faithfulness score of 1. Using the same model as the judge is a known bias: it likely inflates the faithfulness score.
+One answer failed: q21, a multi-hop question about CGST in purchase vouchers. The cause was traced to two bugs, both now fixed: output truncation, and refusal detection discarding a partially answered reply. Using the same model as the judge is a known bias: it likely inflates the faithfulness score.
 
 ## Known limitations
 
 - **Scribd and STP need manual downloads.** Scribd blocks scripted downloads, and the STP notes page only links to its PDF through JavaScript. Ingestion logs `MISSING: place file at …` and continues without them.
-- **The MCW manual is entirely scanned.** All 43 pages are images. OCR via `pytesseract` runs automatically when the Tesseract binary is installed (on Windows: `winget install UB-Mannheim.TesseractOCR`). Without it, that document contributes nothing. OCR quality on its screenshots and tables has not been measured.
+- **The MCW manual is entirely scanned.** All 43 pages are images, so it needs the Tesseract binary (on Windows: `winget install UB-Mannheim.TesseractOCR`); without it, the document contributes nothing. Prose OCRs cleanly. Screenshots and tables are noisy, and its letterhead isn't fully removed as a header. Common shortcut misreads (`AIt+F5`, `CtrI+A`) are normalised during cleaning.
+- **LLM quota.** The Groq free tier (200k tokens per day for gpt-oss-120b) supports about 80 questions a day. Production needs a paid tier.
 - **The TallyPrime 6 e-book is a sample**, mostly a table of contents plus the first chapters, so many topics it lists have no body text.
 - **ERP 9 vs Prime.** All current sources are TallyPrime, but older material still uses ERP 9 menu wording. The prompt rule and the version boost only help if sources are tagged correctly.
 - **PDF layout loss.** Arrow glyphs in menu paths are dropped by some PDFs. For example, "Gateway of Tally Create Ledger" loses its ">" separators. Tables are flattened into one cell per line.
 
 ## What I'd do next
 
-- Add OCR for the MCW manual and a harder eval set (paraphrased questions and questions with conflicting sources) to separate hybrid from dense on Hit@5.
+- Finish the golden-set answer audit, and add an LLM-side answerability check for questions that sound like TallyPrime but aren't covered (see `eval/production_readiness.md`).
 - Restore menu-path separators during extraction, using glyph-aware parsing.
 - Add short conversation context so follow-up questions work ("and how do I delete it?").

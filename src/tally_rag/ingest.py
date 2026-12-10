@@ -50,8 +50,22 @@ def remove_headers_footers(pages: list[str]) -> list[str]:
     ]
 
 
+_OCR_FIXES = [  # common Tesseract misreads of shortcut keys: "AIt#G" -> "Alt+G", "CtrI+A" -> "Ctrl+A"
+    (re.compile(r"\bA[Il1|]t\s*[#+]\s*(?=\w)"), "Alt+"),
+    (re.compile(r"\bCtr[Il1|]\s*[#+]\s*(?=\w)"), "Ctrl+"),
+    (re.compile(r"\bA[Il1|]t\b"), "Alt"),
+    (re.compile(r"\bCtr[Il1|]\b"), "Ctrl"),
+]
+
+
+def fix_ocr_shortcuts(text: str) -> str:
+    for pattern, repl in _OCR_FIXES:
+        text = pattern.sub(repl, text)
+    return text
+
+
 def clean_text(text: str) -> str:
-    text = _INVISIBLE.sub("", text)
+    text = fix_ocr_shortcuts(_INVISIBLE.sub("", text))
     text = re.sub(r"(\w)-\n(\w)", r"\1\2", text)          # fix hyphenated line breaks
     text = re.sub(r"[ \t\xa0]+", " ", text)                # collapse horizontal whitespace
     text = "\n".join(l.strip() for l in text.splitlines())
