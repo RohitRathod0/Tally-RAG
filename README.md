@@ -135,7 +135,7 @@ End-to-end answer accuracy on the golden set (generator `openai/gpt-oss-120b`; j
 | Must-refuse questions refused | 6/7 |
 | Truncated answers | 0 |
 
-Failure attribution: 11 LLM (9 incomplete answers, 2 needless refusals), 3 retrieval, 1 refusal-gate leak. Retrieval is not the bottleneck; the next gains come from the prompt. Details are in [`eval/production_readiness.md`](eval/production_readiness.md).
+Failure attribution: 11 LLM (9 incomplete answers, 2 needless refusals), 3 retrieval, 1 refusal-gate leak. After a prompt fix (answer partial questions, refuse other software, list every step), a re-run of the failed questions, the must-refuse questions and a regression sample raised this to **50/62 correct (81%), 59/62 correct or partial, and 7/7 refusals**. Retrieval is not the bottleneck; the next gains come from the prompt. Details are in [`eval/production_readiness.md`](eval/production_readiness.md).
 
 **First 25-question set** (`eval/questions.jsonl`, before OCR): hybrid and dense both reached Hit@5 1.000; MRR was 0.949 vs 0.906. Generation on that set (LLM `openai/gpt-oss-120b` on Groq, also used as the judge):
 

@@ -8,6 +8,24 @@
 
 Full per-question results: [`diagnosis.md`](diagnosis.md) and `diagnosis.jsonl`.
 
+
+## Update: prompt fix (after this audit)
+
+The §8 prompt was extended in three ways:
+- answer the part of a question the context covers and name the part that isn't covered;
+- refuse questions about other software (Busy, QuickBooks, SAP);
+- include every step, shortcut and alternative path the passages give.
+
+The 15 failed questions, all 7 must-refuse questions and 10 previously passing questions were re-run:
+
+| | Before | After |
+|---|---|---|
+| Answer correct | 48/62 (77%) | **50/62 (81%)** |
+| Correct or partially correct | 58/62 | **59/62 (95%)** |
+| Must-refuse questions refused | 6/7 | **7/7** |
+
+Fixed: q21 (the needless refusal of a two-part question), g07 (the missing Ctrl+F9) and n04 (the question about Busy is now refused). Nothing that previously passed got worse in the re-run sample. The other 38 passing questions were not re-run because of the daily LLM quota; a full re-run is `python eval/diagnose.py`. The pre-fix results are kept in `diagnosis_baseline.md`.
+
 ## How this was measured
 
 - **Golden set** (`golden.jsonl`): 69 questions.
