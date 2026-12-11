@@ -22,12 +22,12 @@ MODELS_DIR = ROOT / "models"  # ONNX model cache, shipped with the deployment
 
 def runtime_path(path: Path) -> Path:
     """On read-only serverless filesystems (Vercel), copy `path` to /tmp once and use the copy."""
-    if not os.getenv("VERCEL") or not path.exists():
+    if not os.getenv("VERCEL"):
         return path
     dest = Path("/tmp") / path.name
-    if not dest.exists():
+    if path.exists() and not dest.exists():
         shutil.copytree(path, dest)
-    return dest
+    return dest  # if `path` wasn't shipped (e.g. models in a Git deploy), it is downloaded into /tmp
 DENSE_PATH = INDEX_DIR / "dense.npz"
 QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 REFUSAL_MESSAGE = "I couldn't find this in the TallyPrime knowledge base."

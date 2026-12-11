@@ -1,11 +1,12 @@
 .env
 .venv/
 data/raw/
-data/index/
 __pycache__/
 *.pyc
 .pytest_cache/
 *.pdf
 *.egg-info/
 models/
+.vercel
+
 .vercel
