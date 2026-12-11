@@ -37,5 +37,10 @@ def test_missing_key_is_503(monkeypatch):
     assert client.post("/query", json={"question": "x"}).status_code == 503
 
 
+def test_home_serves_chat_page():
+    r = client.get("/")
+    assert r.status_code == 200 and "TallyPrime Assistant" in r.text
+
+
 def test_health():
     assert client.get("/health").json() == {"status": "ok"}

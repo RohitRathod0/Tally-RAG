@@ -1,16 +1,8 @@
-pymupdf>=1.24
-pytesseract>=0.3.10
-httpx>=0.27
-trafilatura>=1.12
-pyyaml>=6.0
+# Runtime dependencies of the query API (this is what Vercel installs).
+# For ingestion, the Streamlit UI and tests use requirements-dev.txt.
 python-dotenv>=1.0
-tiktoken>=0.7
-sentence-transformers>=3.0
-chromadb>=0.5
+fastembed>=0.9
+numpy>=1.26
 rank_bm25>=0.2.2
 openai>=1.40
 fastapi>=0.110
-uvicorn>=0.29
-streamlit>=1.35
-pytest>=8.0
--e .

@@ -1,6 +1,11 @@
-"""Build the dense (Chroma + bge-small) and sparse (BM25) indexes from chunks.jsonl.
+"""Build the dense (bge-small vectors, exact NumPy search) and sparse (BM25) indexes from chunks.jsonl.
 
 Run: python -m tally_rag.index --rebuild
+
+Dense index: ChromaDB was replaced by a plain NumPy matrix so the deployment fits Vercel's 500 MB
+function limit (Chroma pulled ~165 MB of unused packages). With ~700 normalised vectors an exact
+dot-product search takes well under a millisecond and returns the same neighbours as Chroma's
+cosine search.
 """
 import argparse
 import json
@@ -11,10 +16,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 
-import chromadb
+import numpy as np
 from rank_bm25 import BM25Okapi
 
-from tally_rag.config import BM25_PATH, CHUNKS_PATH, COLLECTION, INDEX_DIR, QUERY_PREFIX, settings
+from tally_rag.config import BM25_PATH, CHUNKS_PATH, DENSE_PATH, INDEX_DIR, MODELS_DIR, QUERY_PREFIX, runtime_path, settings
 
 _TOKEN = re.compile(r"[a-z0-9]+(?:\+[a-z0-9]+)*")
 
@@ -32,22 +37,43 @@ def tokenize(text: str) -> list[str]:
 
 @lru_cache(maxsize=1)
 def get_embedder():
-    from sentence_transformers import SentenceTransformer
+    """bge-small via ONNX Runtime (fastembed). Same weights as the sentence-transformers model,
+    without PyTorch, so it fits a serverless bundle. Output vectors are L2-normalised."""
+    from fastembed import TextEmbedding
 
-    return SentenceTransformer(settings.embed_model)
+    return TextEmbedding(settings.embed_model, cache_dir=str(runtime_path(MODELS_DIR)))
 
 
 def embed_docs(texts: list[str]) -> list[list[float]]:
-    return get_embedder().encode(texts, normalize_embeddings=True, batch_size=32,
-                                 show_progress_bar=False).tolist()
+    return [v.tolist() for v in get_embedder().embed(texts, batch_size=32)]
 
 
 def embed_query(query: str) -> list[float]:
-    return get_embedder().encode(QUERY_PREFIX + query, normalize_embeddings=True).tolist()
+    return next(iter(get_embedder().embed([QUERY_PREFIX + query]))).tolist()
 
 
-def chroma_client(index_dir: Path = INDEX_DIR):
-    return chromadb.PersistentClient(path=str(index_dir / "chroma"))
+class DenseIndex:
+    """Exact cosine search over L2-normalised vectors."""
+
+    def __init__(self, vectors: np.ndarray, ids: list[str]):
+        self.vectors = np.asarray(vectors, dtype=np.float32)
+        self.ids = list(ids)
+
+    def count(self) -> int:
+        return len(self.ids)
+
+    def search(self, query_vec, k: int) -> list[tuple[str, float]]:
+        sims = self.vectors @ np.asarray(query_vec, dtype=np.float32)
+        top = np.argsort(-sims)[:k]
+        return [(self.ids[i], float(sims[i])) for i in top]
+
+    def save(self, path: Path) -> None:
+        np.savez(path, vectors=self.vectors, ids=np.array(self.ids))
+
+    @classmethod
+    def load(cls, path: Path = DENSE_PATH) -> "DenseIndex":
+        data = np.load(path)
+        return cls(data["vectors"], [str(i) for i in data["ids"]])
 
 
 def load_chunks(path: Path = CHUNKS_PATH) -> list[dict]:
@@ -56,24 +82,14 @@ def load_chunks(path: Path = CHUNKS_PATH) -> list[dict]:
 
 def build(chunks: list[dict], index_dir: Path = INDEX_DIR,
           embed: Callable[[list[str]], list[list[float]]] = embed_docs):
-    """Drop and recreate both indexes. Returns (collection, bm25)."""
+    """Rebuild both indexes from scratch (overwrites the files). Returns (dense, bm25)."""
     index_dir.mkdir(parents=True, exist_ok=True)
-    client = chroma_client(index_dir)
-    if COLLECTION in [c.name for c in client.list_collections()]:
-        client.delete_collection(COLLECTION)
-    col = client.create_collection(COLLECTION, metadata={"hnsw:space": "cosine"})
-    vectors = embed([c["embed_text"] for c in chunks])
-    meta_keys = ("doc_id", "title", "page_start", "page_end", "section", "product_version")
-    for i in range(0, len(chunks), 500):
-        batch = chunks[i:i + 500]
-        col.add(ids=[c["chunk_id"] for c in batch], embeddings=vectors[i:i + 500],
-                documents=[c["text"] for c in batch],
-                metadatas=[{k: c[k] for k in meta_keys} for c in batch])
-
+    dense = DenseIndex(np.array(embed([c["embed_text"] for c in chunks])), [c["chunk_id"] for c in chunks])
+    dense.save(index_dir / DENSE_PATH.name)
     bm25 = BM25Okapi([tokenize(c["embed_text"]) for c in chunks])
     with open(index_dir / BM25_PATH.name, "wb") as f:
         pickle.dump({"bm25": bm25, "chunk_ids": [c["chunk_id"] for c in chunks]}, f)
-    return col, bm25
+    return dense, bm25
 
 
 def load_bm25(path: Path = BM25_PATH) -> dict:
@@ -85,17 +101,16 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--rebuild", action="store_true", help="drop and rebuild both indexes")
     args = ap.parse_args()
+    chunks = load_chunks()
     if args.rebuild:
-        chunks = load_chunks()
         t0 = time.perf_counter()
-        col, _ = build(chunks)
-        print(f"Built index in {time.perf_counter() - t0:.1f}s: {col.count()} vectors, "
+        dense, _ = build(chunks)
+        print(f"Built index in {time.perf_counter() - t0:.1f}s: {dense.count()} vectors, "
               f"BM25 over {len(chunks)} chunks")
-    col = chroma_client().get_collection(COLLECTION)
+    by_id = {c["chunk_id"]: c for c in chunks}
     q = "how to create a ledger"
-    res = col.query(query_embeddings=[embed_query(q)], n_results=3)
     print(f"\nTop-3 dense hits for {q!r}:")
-    for cid, dist, meta, doc in zip(res["ids"][0], res["distances"][0], res["metadatas"][0],
-                                    res["documents"][0]):
-        print(f"  {cid:<32} p.{meta['page_start']}-{meta['page_end']}  sim={1 - dist:.3f}  "
-              f"[{meta['section']}]  {doc[:90]!r}")
+    for cid, sim in DenseIndex.load().search(embed_query(q), 3):
+        c = by_id[cid]
+        print(f"  {cid:<32} p.{c['page_start']}-{c['page_end']}  sim={sim:.3f}  "
+              f"[{c['section']}]  {c['text'][:90]!r}")

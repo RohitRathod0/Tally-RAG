@@ -14,7 +14,7 @@ sources.yaml
 [chunk] heading-aware recursive split, ~500 tokens, 80 overlap
    │                         └─► data/processed/chunks.jsonl  {chunk_id, doc_id, page_start, page_end, section, text}
    ▼
-[index] dense: bge-small-en-v1.5 ──► ChromaDB (persistent, data/index/)
+[index] dense: bge-small-en-v1.5 (ONNX) ──► exact NumPy search (data/index/dense.npz)
         sparse: BM25 (rank_bm25) ──► data/index/bm25.pkl
    │
    ▼
@@ -35,7 +35,7 @@ Requires Python 3.11.
 
 ```bash
 # 1. Install (inside a virtualenv)
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # requirements.txt alone = slim runtime deps for the API
 cp .env.example .env          # then set LLM_API_KEY (Groq, model openai/gpt-oss-120b; any OpenAI-compatible endpoint works)
 
 # 2. Place the manually downloaded PDFs (their sites block scripted downloads)
@@ -49,7 +49,7 @@ python -m tally_rag.ingest && python -m tally_rag.chunk && python -m tally_rag.i
 # 4. Run it
 python -m tally_rag.cli "How do I create a ledger?"
 uvicorn tally_rag.api:app --port 8000          # POST /query {"question": "..."}, GET /health
-streamlit run src/tally_rag/ui.py
+streamlit run src/tally_rag/ui.py              # or open http://localhost:8000/ for the built-in chat page
 ```
 
 To query the API:
@@ -59,6 +59,23 @@ curl -X POST localhost:8000/query -H "Content-Type: application/json" -d '{"ques
 ```
 
 Tests run offline, with no API key and no model downloads: `pytest`. Evaluation: `python eval/run_eval.py` (generation metrics need `LLM_API_KEY`).
+
+## Deploying to Vercel
+
+The API and a small chat page (served at `/`) deploy as one Vercel Python function (`api/index.py`). Streamlit can't run on Vercel, so the deployed UI is the built-in page.
+
+```bash
+vercel login                                   # once, opens a browser
+vercel env add LLM_API_KEY production          # paste your key; never commit .env
+vercel deploy --prod
+```
+
+`.vercelignore` keeps `.env`, raw PDFs, tests and eval files out of the upload. The ONNX model files (`models/`, ~150 MB, downloaded automatically on first local run) and `data/index/` are uploaded with the function, so build the index locally first. Vercel has no GPUs: answers run on CPU, and a cold start loads the models.
+
+### Changes from the PRD's fixed stack (made to fit Vercel's 500 MB limit)
+
+- **sentence-transformers/PyTorch → fastembed (ONNX Runtime)**, for the same two models: `BAAI/bge-small-en-v1.5` and `Xenova/ms-marco-MiniLM-L-6-v2` (an ONNX export of `cross-encoder/ms-marco-MiniLM-L-6-v2`). The outputs were verified identical: embedding cosine 1.0, and the reranker logits differ by 0.0. PyTorch alone was 520 MB.
+- **ChromaDB → a NumPy matrix with exact cosine search.** With 675 vectors the search takes under a millisecond and returns the same neighbours. Chroma pulled in about 165 MB of packages this app never uses.
 
 To use a local model through Ollama, set `LLM_BASE_URL=http://localhost:11434/v1` and `LLM_MODEL=llama3.1`.
 

@@ -1,0 +1,17 @@
+# Never upload secrets: the LLM key is set as a Vercel environment variable instead.
+.env
+.venv
+__pycache__
+.pytest_cache
+*.egg-info
+# Not needed by the query API
+data/raw
+data/processed/pages.jsonl
+eval
+tests
+*.pdf
+PRD.md
+requirements-dev.txt
+src/tally_rag/ui.py
+src/tally_rag/ingest.py
+src/tally_rag/chunk.py

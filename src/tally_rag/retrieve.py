@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 from tally_rag import index
-from tally_rag.config import COLLECTION, settings
+from tally_rag.config import MODELS_DIR, runtime_path, settings
 
 RRF_K = 60
 FUSED_TOP = 30
@@ -48,16 +48,17 @@ def apply_boost(chunks: list[Chunk]) -> list[Chunk]:
 
 
 class Retriever:
-    """Loads chunks, BM25, Chroma and the cross-encoder once."""
+    """Loads chunks, BM25, the dense index and the cross-encoder once."""
 
     def __init__(self):
         self.chunks = {c["chunk_id"]: c for c in index.load_chunks()}
         bm = index.load_bm25()
         self.bm25, self.bm25_ids = bm["bm25"], bm["chunk_ids"]
-        self.collection = index.chroma_client().get_collection(COLLECTION)
-        from sentence_transformers import CrossEncoder
+        self.dense = index.DenseIndex.load()
+        from fastembed.rerank.cross_encoder import TextCrossEncoder
 
-        self.reranker = CrossEncoder(settings.rerank_model)
+        # ms-marco-MiniLM-L-6-v2 via ONNX Runtime: same logits as the PyTorch CrossEncoder.
+        self.reranker = TextCrossEncoder(settings.rerank_model, cache_dir=str(runtime_path(MODELS_DIR)))
         index.get_embedder()  # warm up
 
     def _chunk(self, cid: str, **scores) -> Chunk:
@@ -71,8 +72,7 @@ class Retriever:
         return [self.bm25_ids[i] for i in top if scores[i] > 0]
 
     def dense_search(self, query: str, k: int) -> list[str]:
-        res = self.collection.query(query_embeddings=[index.embed_query(query)], n_results=k)
-        return res["ids"][0]
+        return [cid for cid, _ in self.dense.search(index.embed_query(query), k)]
 
     def retrieve(self, query: str, mode: str = "hybrid", top_k: int | None = None) -> list[Chunk]:
         """mode: 'hybrid' (full pipeline), 'dense' or 'bm25' (single retriever, no rerank; for eval)."""
@@ -93,7 +93,8 @@ class Retriever:
                         dense_rank=dense.index(cid) + 1 if cid in dense else None)
             for cid, s in fused
         ]
-        logits = self.reranker.predict([(query, self.chunks[c.chunk_id]["embed_text"]) for c in cands])
+        logits = list(self.reranker.rerank(query, [self.chunks[c.chunk_id]["embed_text"] for c in cands],
+                                           batch_size=8))
         for c, s in zip(cands, logits):
             c.scores["rerank"] = float(s)
         return apply_boost(cands)[:top_k]

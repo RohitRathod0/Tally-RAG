@@ -26,11 +26,18 @@ CHUNKS = [
 ]
 
 
-def test_collection_count_matches_chunks_and_rebuild_is_idempotent(tmp_path):
-    col, _ = index.build(CHUNKS, index_dir=tmp_path, embed=fake_embed)
-    assert col.count() == len(CHUNKS)
-    col, _ = index.build(CHUNKS, index_dir=tmp_path, embed=fake_embed)
-    assert col.count() == len(CHUNKS)
+def test_dense_count_matches_chunks_and_rebuild_is_idempotent(tmp_path):
+    index.build(CHUNKS, index_dir=tmp_path, embed=fake_embed)
+    index.build(CHUNKS, index_dir=tmp_path, embed=fake_embed)
+    assert index.DenseIndex.load(tmp_path / "dense.npz").count() == len(CHUNKS)
+
+
+def test_dense_search_returns_nearest_by_cosine(tmp_path):
+    index.build(CHUNKS, index_dir=tmp_path, embed=fake_embed)
+    dense = index.DenseIndex.load(tmp_path / "dense.npz")
+    query = fake_embed([CHUNKS[2]["embed_text"]])[0]
+    (top_id, sim), *_ = dense.search(query, 2)
+    assert top_id == "d:0002" and abs(sim - 1.0) < 1e-5
 
 
 def test_bm25_exact_term_query(tmp_path):

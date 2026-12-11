@@ -1,8 +1,10 @@
 """FastAPI service. Run: uvicorn tally_rag.api:app --port 8000"""
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, StringConstraints
 
 from tally_rag.pipeline import answer
@@ -36,6 +38,12 @@ class QueryOut(BaseModel):
     answer: str
     citations: list[Citation]
     latency_ms: int
+
+
+@app.get("/", response_class=HTMLResponse)
+def home() -> str:
+    """Minimal chat page (Streamlit can't run on serverless hosts)."""
+    return (Path(__file__).parent / "static" / "index.html").read_text(encoding="utf-8")
 
 
 @app.get("/health")

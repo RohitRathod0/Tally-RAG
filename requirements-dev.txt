@@ -1,0 +1,13 @@
+-r requirements.txt
+# Ingestion and chunking
+pymupdf>=1.24
+pytesseract>=0.3.10
+httpx>=0.27
+trafilatura>=1.12
+pyyaml>=6.0
+tiktoken>=0.7
+# Local serving, UI and tests
+uvicorn>=0.29
+streamlit>=1.35
+pytest>=8.0
+-e .

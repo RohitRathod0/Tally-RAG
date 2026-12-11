@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TallyPrime Assistant</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --ink:#1d1d1b; --muted:#6b6b66; --line:#e4e4df; --accent:#1f5fbf; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:760px; margin:0 auto; padding:32px 20px 140px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 24px; }
+  .msg { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin:12px 0; }
+  .q { background:transparent; border:none; padding:4px 0; font-weight:600; }
+  .answer p { margin:0 0 8px; }
+  .answer ol, .answer ul { margin:0 0 8px; padding-left:22px; }
+  .cites { margin-top:10px; display:flex; flex-wrap:wrap; gap:6px; }
+  .cite { font-size:12.5px; background:#eef3fb; color:var(--accent); border-radius:6px; padding:3px 8px; }
+  .meta { font-size:12px; color:var(--muted); margin-top:8px; }
+  .err { color:#a33; }
+  form { position:fixed; left:0; right:0; bottom:0; background:var(--bg); border-top:1px solid var(--line); }
+  .bar { max-width:760px; margin:0 auto; padding:14px 20px; display:flex; gap:8px; }
+  input { flex:1; font:inherit; padding:11px 14px; border:1px solid var(--line); border-radius:8px; background:#fff; }
+  button { font:inherit; padding:11px 18px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:default; }
+</style>
+</head>
+<body>
+<main>
+  <h1>TallyPrime Assistant</h1>
+  <p class="sub">Answers come only from TallyPrime study guides and manuals, with page citations.</p>
+  <div id="log"></div>
+</main>
+<form id="f">
+  <div class="bar">
+    <input id="q" placeholder="e.g. How do I create a GST sales voucher?" autocomplete="off" required>
+    <button id="b">Ask</button>
+  </div>
+</form>
+<script>
+const esc = s => s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function md(text) {
+  // Minimal markdown: bold, numbered/bulleted lists, paragraphs. Input is escaped first.
+  const lines = esc(text).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").split("\n");
+  let html = "", list = null;
+  for (const raw of lines) {
+    const line = raw.trim();
+    const m = line.match(/^(\d+)[.)]\s+(.*)/) || line.match(/^([-*•])\s+(.*)/);
+    const kind = m ? (/\d/.test(m[1]) ? "ol" : "ul") : null;
+    if (list && kind !== list) { html += `</${list}>`; list = null; }
+    if (kind) { if (!list) { html += `<${kind}>`; list = kind; } html += `<li>${m[2]}</li>`; }
+    else if (line) html += `<p>${line}</p>`;
+  }
+  return html + (list ? `</${list}>` : "");
+}
+const pages = c => c.page_start === c.page_end ? `p.${c.page_start}` : `pp.${c.page_start}-${c.page_end}`;
+const log = document.getElementById("log"), form = document.getElementById("f"),
+      input = document.getElementById("q"), btn = document.getElementById("b");
+form.addEventListener("submit", async e => {
+  e.preventDefault();
+  const question = input.value.trim(); if (!question) return;
+  log.insertAdjacentHTML("beforeend", `<div class="msg q">${esc(question)}</div>`);
+  const box = document.createElement("div"); box.className = "msg"; box.textContent = "Searching the knowledge base…";
+  log.appendChild(box); input.value = ""; btn.disabled = true; box.scrollIntoView({behavior:"smooth"});
+  const t0 = performance.now();
+  try {
+    const r = await fetch("/query", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({question})});
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.detail || r.statusText);
+    const cites = data.citations.map(c => `<span class="cite">[${c.n}] ${esc(c.title)}, ${pages(c)}</span>`).join("");
+    box.innerHTML = `<div class="answer">${md(data.answer)}</div>` + (cites ? `<div class="cites">${cites}</div>` : "") +
+      `<div class="meta">server ${data.latency_ms} ms · total ${Math.round(performance.now() - t0)} ms</div>`;
+  } catch (err) {
+    box.innerHTML = `<span class="err">Error: ${esc(String(err.message || err))}</span>`;
+  } finally { btn.disabled = false; input.focus(); }
+});
+</script>
+</body>
+</html>

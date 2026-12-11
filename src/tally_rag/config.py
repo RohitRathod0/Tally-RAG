@@ -1,5 +1,6 @@
 """Loads .env and exposes project-wide settings and paths."""
 import os
+import shutil
 from dataclasses import dataclass, asdict
 from pathlib import Path
 
@@ -16,7 +17,18 @@ PAGES_PATH = PROCESSED_DIR / "pages.jsonl"
 CHUNKS_PATH = PROCESSED_DIR / "chunks.jsonl"
 BM25_PATH = INDEX_DIR / "bm25.pkl"
 SOURCES_PATH = ROOT / "sources.yaml"
-COLLECTION = "tally_kb"
+MODELS_DIR = ROOT / "models"  # ONNX model cache, shipped with the deployment
+
+
+def runtime_path(path: Path) -> Path:
+    """On read-only serverless filesystems (Vercel), copy `path` to /tmp once and use the copy."""
+    if not os.getenv("VERCEL") or not path.exists():
+        return path
+    dest = Path("/tmp") / path.name
+    if not dest.exists():
+        shutil.copytree(path, dest)
+    return dest
+DENSE_PATH = INDEX_DIR / "dense.npz"
 QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 REFUSAL_MESSAGE = "I couldn't find this in the TallyPrime knowledge base."
 
@@ -27,7 +39,7 @@ class Settings:
     llm_api_key: str = os.getenv("LLM_API_KEY", "")
     llm_model: str = os.getenv("LLM_MODEL", "openai/gpt-oss-120b")
     embed_model: str = os.getenv("EMBED_MODEL", "BAAI/bge-small-en-v1.5")
-    rerank_model: str = os.getenv("RERANK_MODEL", "cross-encoder/ms-marco-MiniLM-L-6-v2")
+    rerank_model: str = os.getenv("RERANK_MODEL", "Xenova/ms-marco-MiniLM-L-6-v2")
     top_k_sparse: int = int(os.getenv("TOP_K_SPARSE", "20"))
     top_k_dense: int = int(os.getenv("TOP_K_DENSE", "20"))
     top_k_final: int = int(os.getenv("TOP_K_FINAL", "5"))
