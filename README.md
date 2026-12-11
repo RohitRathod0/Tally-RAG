@@ -62,6 +62,10 @@ Tests run offline, with no API key and no model downloads: `pytest`. Evaluation:
 
 ## Deploying to Vercel
 
+**Live demo: https://tally-rag.vercel.app**: chat page at `/`, `POST /query`, `GET /health`.
+
+Measured on the live deployment: about 8–10 s per answer. Retrieval and rerank take about 6–7 s on Vercel's CPU and the LLM 1–3 s. Off-topic questions are refused in about 7 s with no LLM call. A GPU host for the reranker would cut this to roughly the LLM time.
+
 The API and a small chat page (served at `/`) deploy as one Vercel Python function (`api/index.py`). Streamlit can't run on Vercel, so the deployed UI is the built-in page.
 
 ```bash
@@ -69,6 +73,8 @@ vercel login                                   # once, opens a browser
 vercel env add LLM_API_KEY production          # paste your key; never commit .env
 vercel deploy --prod
 ```
+
+If `models/` is missing from the upload (it is git-ignored), the function downloads the two ONNX models into `/tmp` on a cold start.
 
 `.vercelignore` keeps `.env`, raw PDFs, tests and eval files out of the upload. The ONNX model files (`models/`, ~150 MB, downloaded automatically on first local run) and `data/index/` are uploaded with the function, so build the index locally first. Vercel has no GPUs: answers run on CPU, and a cold start loads the models.
 
