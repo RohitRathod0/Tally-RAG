@@ -119,6 +119,18 @@ The eval set is in `eval/questions.jsonl`: 25 questions written from the corpus,
 
 Hybrid plus rerank beats both single retrievers. Three of its five misses still retrieved another document covering the same topic.
 
+End-to-end answer accuracy on the golden set (generator `openai/gpt-oss-120b`; judge `qwen/qwen3.8-27b`, a different model family to avoid self-grading):
+
+| Metric | Value |
+|---|---|
+| Answer correct vs reference | 48/62 (77%) |
+| Correct or partially correct | 58/62 (94%) |
+| Retrieved context contained the answer | 59/62 |
+| Must-refuse questions refused | 6/7 |
+| Truncated answers | 0 |
+
+Failure attribution: 11 LLM (9 incomplete answers, 2 needless refusals), 3 retrieval, 1 refusal-gate leak. Retrieval is not the bottleneck; the next gains come from the prompt. Details are in [`eval/production_readiness.md`](eval/production_readiness.md).
+
 **First 25-question set** (`eval/questions.jsonl`, before OCR): hybrid and dense both reached Hit@5 1.000; MRR was 0.949 vs 0.906. Generation on that set (LLM `openai/gpt-oss-120b` on Groq, also used as the judge):
 
 | Metric | Value |
